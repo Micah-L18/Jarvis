@@ -1,0 +1,14 @@
+{
+  "name": "hearth",
+  "version": "0.1.0",
+  "description": "A local AI workspace for Ollama: chat, artifacts, projects, schedules and MCP plugins. Nothing leaves your machine.",
+  "type": "module",
+  "private": true,
+  "bin": { "hearth": "bin/hearth.mjs" },
+  "scripts": {
+    "start": "node bin/hearth.mjs",
+    "alias": "node scripts/alias.mjs",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=20" }
+}
