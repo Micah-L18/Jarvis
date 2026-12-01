@@ -15,8 +15,22 @@ export async function fakeOllama(script, { capabilities = ['completion', 'tools'
       res.end(JSON.stringify(value));
     };
     if (req.url === '/api/version') return send({ version: '0.0.0-fake' });
-    if (req.url === '/api/tags') return send({ models: models.map((name) => ({ name, size: 1000, details: { parameter_size: '1B', family: 'fake' } })) });
+    if (req.url === '/api/tags') return send({ models: models.map((name) => ({ name, size: 1000, details: { parameter_size: name.startsWith('big') ? '30.5B' : name.startsWith('mid') ? '8.2B' : '1B', family: 'fake' } })) });
     if (req.url === '/api/show') return models.includes(body.model) ? send({ capabilities, model_info: { 'fake.context_length': 8192 } }) : send({ error: `model '${body.model}' not found` }, 404);
+    if (req.url === '/api/pull') {
+      res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+      if (body.model === 'missing:1b') return res.end(`${JSON.stringify({ error: 'pull model manifest: file does not exist' })}\n`);
+      const lines = [{ status: 'pulling manifest' }, { status: 'pulling aaa', digest: 'sha256:aaa', total: 300 }, { status: 'pulling aaa', digest: 'sha256:aaa', total: 300, completed: 300 }, { status: 'pulling bbb', digest: 'sha256:bbb', total: 100, completed: 50 }, { status: 'pulling bbb', digest: 'sha256:bbb', total: 100, completed: 100 }, { status: 'success' }];
+      for (const line of lines) res.write(`${JSON.stringify(line)}\n`);
+      models.push(body.model);
+      return res.end();
+    }
+    if (req.url === '/api/delete' && req.method === 'DELETE') {
+      const i = models.indexOf(body.model);
+      if (i < 0) return send({ error: 'model not found' }, 404);
+      models.splice(i, 1);
+      return send({});
+    }
     if (req.url === '/api/chat') {
       requests.push(body);
       const lines = script(body, requests.length);

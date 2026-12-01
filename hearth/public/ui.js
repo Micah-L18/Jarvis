@@ -2,7 +2,7 @@
 
 export const S = {
   data: null, // settings, chats, projects, schedules, plugins, memory
-  models: { ok: false, loading: true, models: [], error: '' },
+  models: { ok: false, loading: true, models: [], catalog: [], error: '' },
   chat: null,
   live: null, // the assistant message being streamed
   streaming: false,
@@ -64,7 +64,7 @@ export async function refreshModels() {
   try {
     S.models = { ...(await api('GET', '/api/models')), loading: false };
   } catch (err) {
-    S.models = { ok: false, loading: false, models: [], error: err.message };
+    S.models = { ok: false, loading: false, models: [], catalog: [], error: err.message };
   }
   stateChanged();
 }
@@ -73,7 +73,7 @@ export function currentModel(chat = S.chat) {
   const names = S.models.models.map((m) => m.name);
   const wanted = chat?.model || (!chat && S.pending.model) || S.data?.settings.defaultModel;
   if (wanted && (names.includes(wanted) || !names.length)) return wanted;
-  return wanted || names[0] || '';
+  return wanted || (S.models.models.find((m) => !m.hidden) || S.models.models[0])?.name || '';
 }
 export const modelInfo = (name) => S.models.models.find((m) => m.name === name);
 
@@ -173,5 +173,7 @@ export const icons = {
   page: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>'),
   play: svg('<path d="M7 5l12 7-12 7z" fill="currentColor"/>'),
   tool: svg('<path d="M14.500 6a4 4 0 0 0-5.300 5.300L4 16.500 7.500 20l5.200-5.200A4 4 0 0 0 18 9.500l-2.500 2.500-3-3z"/>'),
+  chevron: svg('<path d="M7 10l5 5 5-5"/>'),
+  check: svg('<path d="M5 12.500l4.500 4.500L19 7.500"/>'),
   menu: svg('<path d="M4 7h16M4 12h16M4 17h16"/>'),
 };

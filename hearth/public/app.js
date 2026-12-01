@@ -1,6 +1,6 @@
 // Entry point: the sidebar and the router.
 import { S, h, fill, icons, onState, refreshState, refreshModels, timeAgo } from './ui.js';
-import { showChat, showNew, renderComposer } from './chat.js';
+import { showChat, showNew, renderComposer, closeModelMenu } from './chat.js';
 import { showProjects, showProject, showSchedules, showPlugins, showSettings, renderSettings } from './views.js';
 
 const NAV = [
@@ -45,6 +45,7 @@ function toggleSidebar(show) {
 
 async function route() {
   const [, name = 'new', arg] = (location.hash.slice(1) || '/new').split('/');
+  closeModelMenu();
   document.getElementById('app').classList.remove('side-open');
   if (name !== 'chat' && name !== 'new') {
     S.chat = null;
@@ -57,7 +58,7 @@ async function route() {
     case 'project': await showProject(arg); break;
     case 'schedules': showSchedules(); break;
     case 'plugins': showPlugins(); break;
-    case 'settings': await showSettings(); break;
+    case 'settings': await showSettings(arg); break;
     default: showNew(arg);
   }
   renderSidebar();
@@ -75,7 +76,7 @@ async function boot() {
     renderSidebar();
     renderComposer();
     // Pages that show live status follow background changes, unless you are mid-edit.
-    if (document.querySelector('dialog[open]') || document.querySelector('#main :focus')) return;
+    if (document.querySelector('dialog[open]') || document.querySelector('#main :is(input, textarea, select):focus')) return;
     const hash = location.hash;
     if (hash.startsWith('#/settings')) renderSettings();
     else if (hash.startsWith('#/schedules')) showSchedules();

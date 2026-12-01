@@ -10,6 +10,7 @@ import { PluginManager } from './plugins.js';
 import { Agent } from './agent.js';
 import { Scheduler } from './scheduler.js';
 import { indexArtifacts } from '../shared/artifacts.js';
+import { CATALOG, MODEL_NAME_RE, present, cleanMeta } from './models.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PUBLIC = path.join(ROOT, 'public');
@@ -115,15 +116,55 @@ export async function start({ port = 4747, dataDir, ollamaUrl, schedulerTickMs }
     try {
       const [version, models] = await Promise.all([ollama.version(), ollama.models()]);
       const withCaps = await Promise.all(models.map(async (m) => ({ ...m, ...(await ollama.capabilities(m.name).catch(() => ({ tools: false, vision: false, thinking: false, contextLength: 0 }))) })));
-      json(res, { ok: true, version, models: withCaps });
+      const installed = new Set(models.flatMap((m) => [m.name, m.name.replace(/:latest$/, '')]));
+      json(res, { ok: true, version, models: withCaps.map((m) => present(m, store.settings.models[m.name])), catalog: CATALOG.filter((c) => !installed.has(c.name)) });
     } catch (err) {
-      json(res, { ok: false, error: err.message, models: [] });
+      json(res, { ok: false, error: err.message, models: [], catalog: [] });
     }
+  });
+
+  // Download a model, streaming progress. Closing the connection cancels it.
+  route('POST', /^\/api\/models\/pull$/, async (req, res) => {
+    const name = String((await readBody(req)).name || '').trim();
+    if (!MODEL_NAME_RE.test(name)) throw new HttpError(400, 'That does not look like a model name. Try something like qwen3:8b.');
+    const controller = new AbortController();
+    res.on('close', () => controller.abort());
+    res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+    try {
+      // A model arrives as several files; add them up for one overall figure.
+      const parts = new Map();
+      for await (const line of ollama.pull(name, { signal: controller.signal })) {
+        if (line.digest && line.total) parts.set(line.digest, { total: line.total, completed: line.completed || 0 });
+        const total = [...parts.values()].reduce((n, p) => n + p.total, 0);
+        const completed = [...parts.values()].reduce((n, p) => n + p.completed, 0);
+        res.write(`${JSON.stringify({ status: line.status || '', total, completed })}\n`);
+      }
+      res.end(`${JSON.stringify({ done: true })}\n`);
+    } catch (err) {
+      if (controller.signal.aborted) return res.end();
+      const missing = err.status === 404 || /not found|does not exist|manifest/i.test(err.message);
+      res.end(`${JSON.stringify({ error: missing ? `Ollama's library has no model called "${name}".` : err.message })}\n`);
+    }
+  });
+  route('DELETE', /^\/api\/models$/, async (req, res) => {
+    const name = String((await readBody(req)).name || '');
+    if (!MODEL_NAME_RE.test(name)) throw new HttpError(400, 'No such model');
+    try {
+      await ollama.remove(name);
+    } catch (err) {
+      throw new HttpError(err.status === 404 ? 404 : 502, err.status === 404 ? 'That model is already gone' : err.message);
+    }
+    if (store.settings.models[name] || store.settings.defaultModel === name) {
+      const { [name]: gone, ...rest } = store.settings.models;
+      store.saveSettings({ models: rest, ...(store.settings.defaultModel === name ? { defaultModel: '' } : {}) });
+    }
+    json(res, { ok: true });
   });
 
   route('PATCH', /^\/api\/settings$/, async (req, res) => {
     const body = await readBody(req);
     if ('ollamaUrl' in body && !/^https?:\/\/[^\s/]+/i.test(String(body.ollamaUrl))) throw new HttpError(400, 'The Ollama address should look like http://127.0.0.1:11434');
+    if ('models' in body) body.models = cleanMeta(body.models);
     if ('numCtx' in body) body.numCtx = Math.min(1_000_000, Math.max(1024, Number(body.numCtx) || 8192));
     store.saveSettings(body);
     json(res, state());

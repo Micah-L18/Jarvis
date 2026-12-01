@@ -19,12 +19,12 @@ export class Ollama {
     return String(this.getUrl() || 'http://127.0.0.1:11434').replace(/\/+$/, '');
   }
 
-  async request(path, body, { signal, timeoutMs } = {}) {
+  async request(path, body, { signal, timeoutMs, method } = {}) {
     const signals = [signal, timeoutMs ? AbortSignal.timeout(timeoutMs) : null].filter(Boolean);
     let res;
     try {
       res = await fetch(this.base + path, {
-        method: body ? 'POST' : 'GET',
+        method: method || (body ? 'POST' : 'GET'),
         headers: body ? { 'content-type': 'application/json' } : undefined,
         body: body ? JSON.stringify(body) : undefined,
         signal: signals.length ? AbortSignal.any(signals) : undefined,
@@ -74,12 +74,26 @@ export class Ollama {
     return value;
   }
 
+  /** Download a model. Yields progress lines: { status, total?, completed? }. */
+  async *pull(model, { signal } = {}) {
+    yield* this.lines(await this.request('/api/pull', { model, stream: true }, { signal }));
+    this.caps.delete(model);
+  }
+
+  async remove(model) {
+    await this.request('/api/delete', { model }, { method: 'DELETE', timeoutMs: 30_000 });
+    this.caps.delete(model);
+  }
+
   /** Stream a chat. Yields each JSON line Ollama sends. */
   async *chat({ model, messages, tools, options, signal }) {
     const body = { model, messages, stream: true };
     if (tools?.length) body.tools = tools;
     if (options && Object.keys(options).length) body.options = options;
-    const res = await this.request('/api/chat', body, { signal });
+    yield* this.lines(await this.request('/api/chat', body, { signal }));
+  }
+
+  async *lines(res) {
     const decoder = new TextDecoder();
     let buffer = '';
     for await (const chunk of res.body) {

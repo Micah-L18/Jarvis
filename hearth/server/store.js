@@ -10,6 +10,7 @@ const ID_RE = /^[a-z]+_[0-9a-f]{16}$/;
 export const DEFAULT_SETTINGS = {
   ollamaUrl: 'http://127.0.0.1:11434',
   defaultModel: '',
+  models: {}, // per-model name, description and visibility in the menu
   numCtx: 8192,
   temperature: null,
   userName: '',

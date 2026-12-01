@@ -69,7 +69,7 @@ function messageEl(msg, isLast) {
     !live ? h('div', { class: 'msg-foot' },
       msg.content ? h('button', { class: 'icon-btn', title: 'Copy', html: icons.copy, onclick: () => copyText(msg.content) }) : null,
       isLast && !S.streaming ? h('button', { class: 'icon-btn', title: 'Try again', html: icons.retry, onclick: regenerate }) : null,
-      msg.stats?.tokensPerSecond ? h('span', { class: 'stat', text: `${msg.model || ''} · ${msg.stats.tokensPerSecond} tokens/s` }) : null,
+      msg.stats?.tokensPerSecond ? h('span', { class: 'stat', text: `${modelInfo(msg.model)?.label || msg.model || ''} · ${msg.stats.tokensPerSecond} tokens/s` }) : null,
     ) : null,
   );
 }
@@ -133,19 +133,79 @@ function renderLive() {
 
 // ---------- composer
 
-function modelSelect() {
-  const names = S.models.models.map((m) => m.name);
+const capabilityText = (m) => [m.tier, m.tools ? 'plugins' : '', m.vision ? 'images' : '', m.thinking ? 'thinking' : ''].filter(Boolean).join(' · ');
+
+export function closeModelMenu() {
+  document.getElementById('model-menu')?.remove();
+  document.removeEventListener('pointerdown', outsideMenu, true);
+  document.removeEventListener('keydown', menuKeys, true);
+}
+function outsideMenu(e) {
+  if (!e.target.closest('#model-menu, .model-btn')) closeModelMenu();
+}
+function menuKeys(e) {
+  const items = [...document.querySelectorAll('#model-menu .model-option')];
+  const at = items.indexOf(document.activeElement);
+  if (e.key === 'Escape') {
+    closeModelMenu();
+    document.querySelector('.model-btn')?.focus();
+  } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+  }
+}
+
+async function chooseModel(name) {
+  closeModelMenu();
+  if (S.chat) {
+    S.chat.model = name;
+    await attempt(() => api('PATCH', `/api/chats/${S.chat.id}`, { model: name }));
+  } else S.pending.model = name;
+  renderComposer();
+  document.querySelector('#composer textarea')?.focus();
+}
+
+/** The model menu: every model you have, by the name and description you gave it. */
+function openModelMenu(anchor) {
+  if (document.getElementById('model-menu')) return closeModelMenu();
   const value = currentModel();
-  if (!names.length) return h('a', { class: 'model-missing', href: '#/settings', text: S.models.loading ? 'Looking for Ollama…' : S.models.ok ? 'No models installed' : 'Ollama not running' });
-  const options = names.includes(value) || !value ? names : [value, ...names];
-  return h('select', { class: 'select small model-select', title: 'Model', onchange: async (e) => {
-      if (S.chat) {
-        S.chat.model = e.target.value;
-        await attempt(() => api('PATCH', `/api/chats/${S.chat.id}`, { model: e.target.value }));
-      } else S.pending.model = e.target.value;
-      renderComposer();
-    } },
-    options.map((n) => h('option', { value: n, selected: n === value, text: n })),
+  const models = S.models.models.filter((m) => !m.hidden || m.name === value);
+  const rect = anchor.getBoundingClientRect();
+  const menu = h('div', { id: 'model-menu', class: 'model-menu', role: 'listbox', 'aria-label': 'Model' },
+    models.map((m) =>
+      h('button', { type: 'button', class: `model-option${m.name === value ? ' selected' : ''}`, role: 'option', 'aria-selected': String(m.name === value), onclick: () => chooseModel(m.name) },
+        h('span', { class: 'model-option-text' },
+          h('strong', { text: m.label }),
+          h('small', { text: m.description }),
+          h('small', { class: 'model-caps', text: [capabilityText(m), m.renamed ? m.name : ''].filter(Boolean).join(' · ') }),
+        ),
+        m.name === value ? h('span', { class: 'kind-icon', html: icons.check }) : null,
+      ),
+    ),
+    h('a', { class: 'model-menu-foot', href: '#/settings/models', onclick: closeModelMenu, text: 'Rename, hide or get more models…' }),
+  );
+  // Open upward when the composer sits low on the page, downward otherwise.
+  const up = rect.top > window.innerHeight / 2;
+  menu.style.right = `${Math.max(8, window.innerWidth - rect.right)}px`;
+  if (up) {
+    menu.style.bottom = `${window.innerHeight - rect.top + 6}px`;
+    menu.style.maxHeight = `${rect.top - 20}px`;
+  } else {
+    menu.style.top = `${rect.bottom + 6}px`;
+    menu.style.maxHeight = `${window.innerHeight - rect.bottom - 20}px`;
+  }
+  document.body.append(menu);
+  (menu.querySelector('.selected') || menu.querySelector('.model-option'))?.focus();
+  document.addEventListener('pointerdown', outsideMenu, true);
+  document.addEventListener('keydown', menuKeys, true);
+}
+
+function modelSelect() {
+  if (!S.models.models.length) return h('a', { class: 'model-missing', href: '#/settings/models', text: S.models.loading ? 'Looking for Ollama…' : S.models.ok ? 'Get a model' : 'Ollama not running' });
+  const value = currentModel();
+  return h('button', { type: 'button', class: 'model-btn', title: 'Choose a model', 'aria-haspopup': 'listbox', onclick: (e) => openModelMenu(e.currentTarget) },
+    h('span', { text: modelInfo(value)?.label || value }),
+    h('span', { html: icons.chevron }),
   );
 }
 
@@ -316,7 +376,7 @@ export async function send(text) {
   const { attachments, images } = S.draft;
   if (S.streaming || (!content && !attachments.length && !images.length)) return;
   if (!S.models.models.length && !S.models.loading) {
-    toast(S.models.ok ? 'Install a model first, for example: ollama pull qwen3' : S.models.error || 'Ollama is not running', 'error');
+    toast(S.models.ok ? 'Download a model first, under Settings.' : S.models.error || 'Ollama is not running', 'error');
     return;
   }
   if (!S.chat) {

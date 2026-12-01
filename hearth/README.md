@@ -8,19 +8,28 @@ A private AI workspace that runs entirely on your own computer. Hearth is a web 
 
 You need [Node.js](https://nodejs.org) 20 or newer and [Ollama](https://ollama.com). There is nothing to install for Hearth itself — it has no dependencies.
 
-Pull a model (any Ollama model works; ones that support tools can also use plugins):
-
-```bash
-ollama pull qwen3
-```
-
 Start Hearth:
 
 ```bash
 npm start
 ```
 
-Then open <http://127.0.0.1:4747>.
+Then open <http://127.0.0.1:4747>. If you have no models yet, Settings → Models offers a short list to download with one click.
+
+### Choosing a model
+
+The menu under the chat box lists your models by the names and descriptions you give them, so you can pick "Quick" for a one-liner and "Deep" for a hard problem instead of remembering tags like `qwen3:14b`.
+
+![The model menu, listing three named local models](docs/models.png)
+
+In Settings → Models you can:
+
+- **Name and describe** each model. Unnamed models get a description from their size: Quick (under 5B parameters), Balanced, or Deep (20B and up).
+- **Hide** a model from the menu without deleting it, and choose the **default**.
+- **Download** a suggested model, or any other from the [Ollama library](https://ollama.com/library) by name, with progress shown. Cancelling keeps what was downloaded so far.
+- **Delete** a model from the computer.
+
+Each chat remembers its own model, and you can switch mid-conversation.
 
 ### `ollama run claude`
 
@@ -34,13 +43,13 @@ npm run alias -- qwen3 claude
 ollama run claude
 ```
 
-That creates a local model called `claude` on top of `qwen3` (pulling `qwen3` first if needed). It shows up in Hearth's model menu like any other. It is still qwen3 underneath, and says so if you ask it. Use any base model and any name: `npm run alias -- llama3.1 jarvis --ctx 16384`.
+That creates a local model called `claude` on top of `qwen3` (pulling `qwen3` first if needed). It shows up in Hearth's model menu like any other. (If all you want is a friendlier name inside Hearth, rename the model in Settings instead — this command is for the terminal.) It is still qwen3 underneath, and says so if you ask it. Use any base model and any name: `npm run alias -- llama3.1 jarvis --ctx 16384`.
 
 ## What it does
 
 | | |
 |---|---|
-| **Chat** | Streaming replies in Markdown, a collapsible view of the model's thinking, stop and try-again, file and image attachments (images need a vision model), a model menu per chat. |
+| **Chat** | Streaming replies in Markdown, a collapsible view of the model's thinking, stop and try-again, file and image attachments (images need a vision model), and a model menu per chat. |
 | **Artifacts** | Ask for a web page, app, game, chart, SVG, document or code file and it opens in a panel beside the chat: live preview, source, version history, copy and download. Ask for a change and you get a new version. |
 | **Projects** | A project has its own instructions and knowledge files. Every chat in it starts with them. Small knowledge goes to the model whole; large knowledge is searched and the best excerpts are sent with each message. |
 | **Schedules** | Save a prompt to run every day, on weekdays, weekly, hourly, or on any cron timetable. Each run appears as a new unread chat. |
@@ -93,6 +102,7 @@ bin/hearth.mjs        start-up
 server/index.js       HTTP API, static files, the sandboxed artifact pages
 server/agent.js       one conversation turn: stream, run tools, repeat
 server/ollama.js      Ollama client
+server/models.js      how models are named in the menu, and the download suggestions
 server/prompt.js      system prompt (projects, memory, artifact rules)
 server/knowledge.js   project knowledge: chunking and keyword search
 server/scheduler.js   schedules; server/cron.js parses the timetable

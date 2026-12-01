@@ -221,8 +221,17 @@ th { background: var(--code-bg); font-weight: 600; }
 .send { width: 34px; height: 34px; border-radius: 10px; border: 0; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; flex: none; }
 .send:hover { background: var(--accent-hover); }
 .send.stop { background: var(--text); color: var(--bg); }
-.model-select { max-width: 200px; border-color: transparent; background: transparent; color: var(--muted); }
-.model-select:hover { border-color: var(--line-strong); }
+.model-btn { display: inline-flex; align-items: center; gap: 4px; border: 1px solid transparent; background: transparent; color: var(--muted); padding: 5px 6px 5px 10px; border-radius: 8px; font-size: 13.5px; max-width: 220px; }
+.model-btn span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-btn:hover { border-color: var(--line-strong); color: var(--text); }
+.model-btn svg { width: 16px; height: 16px; }
+.model-menu { position: fixed; z-index: 40; width: min(340px, calc(100vw - 16px)); overflow-y: auto; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow); padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.model-option { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 0; background: none; padding: 9px 10px; border-radius: 9px; }
+.model-option:hover, .model-option:focus-visible { background: color-mix(in srgb, var(--text) 7%, transparent); outline: 0; }
+.model-option-text { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.35; }
+.model-option-text small { color: var(--muted); font-size: 13px; }
+.model-option-text .model-caps { font-size: 12px; opacity: 0.85; }
+.model-menu-foot { border-top: 1px solid var(--line); margin-top: 4px; padding: 9px 10px 5px; font-size: 13px; }
 .model-missing { font-size: 13px; color: var(--danger); }
 .fineprint { text-align: center; font-size: 12px; color: var(--muted); margin-top: 7px; }
 
@@ -297,6 +306,21 @@ a.list-row:hover { background: color-mix(in srgb, var(--text) 4%, transparent); 
 .panel-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 20px 22px; margin-bottom: 18px; }
 .panel-card > :last-child { margin-bottom: 0; }
 .panel-card .row { margin-bottom: 12px; }
+.panel-card h3 { font-size: 15px; margin: 20px 0 8px; }
+.model-list { border: 1px solid var(--line); border-radius: 10px; margin: 12px 0 0; }
+.model-item { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.model-item:last-child { border-bottom: 0; }
+.model-item.is-hidden .model-item-main { opacity: 0.6; }
+.model-item-main { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 0; }
+.model-item-side { display: flex; align-items: center; gap: 10px; flex: none; }
+.panel-card .model-item .row { margin-bottom: 0; }
+.model-label { font-weight: 600; padding: 5px 9px; }
+.model-desc { font-size: 13.500px; padding: 5px 9px; color: var(--muted); }
+.model-label, .model-desc { border-color: transparent; background: color-mix(in srgb, var(--text) 4%, transparent); }
+.model-label:hover, .model-desc:hover, .model-label:focus, .model-desc:focus { border-color: var(--line-strong); background: var(--surface); color: var(--text); }
+.pull { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.bar { height: 6px; border-radius: 99px; background: var(--code-bg); overflow: hidden; }
+.bar span { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width 0.3s; }
 .model-table { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 14px; }
 .model-row { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-bottom: 1px solid var(--line); }
 .model-row:last-child { border-bottom: 0; }
@@ -327,7 +351,7 @@ a.list-row:hover { background: color-mix(in srgb, var(--text) 4%, transparent); 
   .welcome h1 { font-size: 30px; }
   #app.with-panel #panel { position: fixed; inset: 0; z-index: 20; }
   .two-col { grid-template-columns: 1fr; }
-  .item, .item-row { flex-wrap: wrap; }
+  .item, .item-row, .model-item { flex-wrap: wrap; }
   .thread { padding: 20px 16px 10px; }
   .composer-wrap { padding: 4px 12px 8px; }
 }

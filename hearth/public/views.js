@@ -11,7 +11,7 @@ const empty = (icon, title, text) => h('div', { class: 'empty' }, h('span', { cl
 
 const modelOptions = (selected, blank = 'Default model') => [
   h('option', { value: '', text: blank, selected: !selected }),
-  ...S.models.models.map((m) => h('option', { value: m.name, text: m.name, selected: m.name === selected })),
+  ...S.models.models.map((m) => h('option', { value: m.name, text: m.renamed ? `${m.label} (${m.name})` : m.label, selected: m.name === selected })),
   selected && !S.models.models.some((m) => m.name === selected) ? h('option', { value: selected, text: `${selected} (not installed)`, selected: true }) : null,
 ];
 const projectOptions = (selected) => [h('option', { value: '', text: 'No project', selected: !selected }), ...S.data.projects.map((p) => h('option', { value: p.id, text: p.name, selected: p.id === selected }))];
@@ -337,9 +337,125 @@ export function showPlugins() {
 
 // ---------------------------------------------------------------- settings
 
-export async function showSettings() {
+// ---- models: downloads in progress survive re-renders of the page
+const pulls = new Map(); // name -> { percent, status, error, controller }
+const pullId = (name) => `pull-${name.replace(/[^\w]/g, '-')}`;
+
+function paintPull(name) {
+  const el = document.getElementById(pullId(name));
+  const p = pulls.get(name);
+  if (!el || !p) return;
+  el.querySelector('.bar span').style.width = `${p.percent}%`;
+  el.querySelector('small').textContent = p.total ? `${bytes(p.completed)} of ${bytes(p.total)} · ${p.percent}%` : p.status || 'Starting…';
+}
+
+async function startPull(name) {
+  if (pulls.has(name)) return;
+  const controller = new AbortController();
+  pulls.set(name, { percent: 0, status: 'Starting…', total: 0, completed: 0, controller });
+  renderSettings();
+  let failure = '';
+  try {
+    const res = await fetch('/api/models/pull', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }), signal: controller.signal });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'The download could not start');
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finished = false;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let nl;
+      while ((nl = buffer.indexOf('\n')) >= 0) {
+        const line = JSON.parse(buffer.slice(0, nl));
+        buffer = buffer.slice(nl + 1);
+        if (line.error) failure = line.error;
+        if (line.done) finished = true;
+        if (line.total !== undefined) Object.assign(pulls.get(name), { status: line.status, total: line.total, completed: line.completed, percent: line.total ? Math.floor((line.completed / line.total) * 100) : 0 });
+        paintPull(name);
+      }
+    }
+    if (!finished && !failure) failure = 'The download stopped before it finished. Start it again to pick up where it left off.';
+  } catch (err) {
+    if (!controller.signal.aborted) failure = err.message || String(err);
+  }
+  const cancelled = controller.signal.aborted;
+  pulls.delete(name);
+  if (failure) toast(failure, 'error');
+  else if (!cancelled) toast(`${name} is ready`);
+  await refreshModels();
+  if (location.hash.startsWith('#/settings')) renderSettings();
+}
+
+function pullProgress(name) {
+  const p = pulls.get(name);
+  return h('div', { class: 'pull', id: pullId(name) },
+    h('div', { class: 'bar' }, h('span', { style: `width:${p.percent}%` })),
+    h('div', { class: 'row' }, h('small', { class: 'muted grow', text: p.total ? `${bytes(p.completed)} of ${bytes(p.total)} · ${p.percent}%` : p.status }), h('button', { class: 'btn small', text: 'Cancel', onclick: () => p.controller.abort() })),
+  );
+}
+
+let metaQueue = Promise.resolve();
+
+function modelsCard(st, save) {
+  const m = S.models;
+  // Edits are applied one after another, each on top of the latest saved state,
+  // so tabbing quickly through several fields never drops one.
+  const setMeta = (name, patch) =>
+    (metaQueue = metaQueue.then(async () => {
+      const current = S.data.settings.models;
+      await save({ models: { ...current, [name]: { ...current[name], ...patch } } });
+      await refreshModels();
+    }));
+  const effectiveDefault = st.defaultModel && m.models.some((x) => x.name === st.defaultModel) ? st.defaultModel : (m.models.find((x) => !x.hidden) || m.models[0])?.name;
+  const rows = m.models.map((x) =>
+    h('div', { class: `model-item${x.hidden ? ' is-hidden' : ''}` },
+      h('div', { class: 'model-item-main' },
+        h('input', { class: 'input model-label', value: st.models[x.name]?.label || '', placeholder: x.name.replace(/:latest$/, ''), title: 'Name shown in the model menu', 'aria-label': `Name for ${x.name}`, onchange: (e) => setMeta(x.name, { label: e.target.value }) }),
+        h('input', { class: 'input model-desc', value: st.models[x.name]?.description || '', placeholder: x.description, title: 'Description shown in the model menu', 'aria-label': `Description for ${x.name}`, onchange: (e) => setMeta(x.name, { description: e.target.value }) }),
+        h('small', { class: 'muted' }, [x.name, x.parameters, bytes(x.size)].filter(Boolean).join(' · '), ' ',
+          x.tools ? h('span', { class: 'tag', text: 'plugins' }) : null, ' ', x.vision ? h('span', { class: 'tag', text: 'images' }) : null, ' ', x.thinking ? h('span', { class: 'tag', text: 'thinking' }) : null),
+      ),
+      h('div', { class: 'model-item-side' },
+        x.name === effectiveDefault ? h('span', { class: 'tag', text: 'Default' }) : h('button', { class: 'btn small', text: 'Make default', onclick: async () => { await save({ defaultModel: x.name }); renderSettings(); } }),
+        h('label', { class: 'row small muted', title: 'Show in the model menu' }, h('span', { class: 'switch' }, h('input', { type: 'checkbox', checked: !x.hidden, 'aria-label': `Show ${x.label} in the model menu`, onchange: async (e) => { await setMeta(x.name, { hidden: !e.target.checked }); renderSettings(); } }), h('span')), 'In menu'),
+        h('button', { class: 'icon-btn', title: 'Delete from this computer', html: icons.trash, onclick: () => confirmDialog(`Delete ${x.label}?`, `This removes ${x.name} (${bytes(x.size)}) from Ollama on this computer. You can download it again later.`, 'Delete', async () => {
+            await api('DELETE', '/api/models', { name: x.name });
+            await refreshState();
+            await refreshModels();
+            renderSettings();
+          }) }),
+      ),
+    ),
+  );
+  const other = h('input', { class: 'input mono', placeholder: 'Any model from ollama.com/library, e.g. mistral-nemo' });
+  const pullOther = () => {
+    const name = other.value.trim();
+    if (name) startPull(name);
+  };
+  other.addEventListener('keydown', (e) => e.key === 'Enter' && pullOther());
+  const downloading = [...pulls.keys()].filter((name) => !m.catalog.some((c) => c.name === name));
+  return h('section', { class: 'panel-card', id: 'models-card' },
+    h('h2', { text: 'Models' }),
+    h('p', { class: 'muted', text: 'These appear in the model menu under the chat box. Give each one a name and description that mean something to you — “Quick”, “Deep”, whatever you like.' }),
+    rows.length ? h('div', { class: 'model-list' }, rows) : m.ok ? h('p', { class: 'notice', text: 'No models yet. Download one below to start chatting.' }) : null,
+    m.ok ? h('h3', { text: 'Get more models' }) : null,
+    m.ok ? h('div', { class: 'model-list' },
+      m.catalog.map((c) => h('div', { class: 'model-item' },
+        h('div', { class: 'model-item-main' }, h('strong', { text: c.label }), h('span', { class: 'muted small', text: c.blurb }), pulls.has(c.name) ? pullProgress(c.name) : null),
+        pulls.has(c.name) ? null : h('div', { class: 'model-item-side' }, h('small', { class: 'muted', text: c.download }), h('button', { class: 'btn small', onclick: () => startPull(c.name) }, h('span', { html: icons.download }), 'Download')),
+      )),
+      downloading.map((name) => h('div', { class: 'model-item' }, h('div', { class: 'model-item-main' }, h('strong', { text: name }), pullProgress(name)))),
+      h('div', { class: 'model-item' }, other, h('button', { class: 'btn small', onclick: pullOther }, h('span', { html: icons.download }), 'Download')),
+    ) : null,
+  );
+}
+
+export async function showSettings(section) {
   refreshModels();
   renderSettings();
+  if (section === 'models') document.getElementById('models-card')?.scrollIntoView({ block: 'start' });
 }
 
 export function renderSettings() {
@@ -373,15 +489,13 @@ export function renderSettings() {
         h('h2', { text: 'Ollama' }),
         status,
         field('Address', text('ollamaUrl', { class: 'input mono', onchange: async (e) => { await save({ ollamaUrl: e.target.value.trim() }); refreshModels(); } })),
-        field('Default model', h('select', { class: 'select', onchange: (e) => save({ defaultModel: e.target.value }) }, modelOptions(st.defaultModel, 'First installed model')), 'Each chat can still pick its own.'),
-        m.ok && !m.models.length ? h('p', { class: 'notice' }, 'No models yet. In a terminal, run ', h('code', { text: 'ollama pull qwen3' }), ' and come back.') : null,
-        m.models.length ? h('div', { class: 'model-table' }, m.models.map((x) => h('div', { class: 'model-row' }, h('strong', { text: x.name }), h('span', { class: 'muted small', text: [x.parameters, bytes(x.size)].filter(Boolean).join(' · ') }), h('span', { class: 'grow' }), x.tools ? h('span', { class: 'tag', text: 'tools' }) : null, x.vision ? h('span', { class: 'tag', text: 'vision' }) : null, x.thinking ? h('span', { class: 'tag', text: 'thinking' }) : null))) : null,
         h('div', { class: 'row wrap' },
           field('Context size (tokens)', h('input', { class: 'input', type: 'number', min: 1024, step: 1024, value: st.numCtx, onchange: (e) => save({ numCtx: Number(e.target.value) }) }), 'How much conversation the model sees at once. Bigger needs more memory.'),
           field('Temperature', h('input', { class: 'input', type: 'number', min: 0, max: 2, step: 0.1, value: st.temperature ?? '', placeholder: 'Model default', onchange: (e) => save({ temperature: e.target.value === '' ? null : Number(e.target.value) }) }), 'Lower is steadier, higher is more varied.'),
         ),
         h('button', { class: 'btn small', onclick: refreshModels }, h('span', { html: icons.retry }), 'Check again'),
       ),
+      modelsCard(st, save),
       h('section', { class: 'panel-card' },
         h('h2', { text: 'You' }),
         field('What should the assistant call you?', text('userName', { placeholder: 'Your name' })),
